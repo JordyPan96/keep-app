@@ -1,4 +1,4 @@
-"""Visit Streamlit and check the dashboard. Only a confirmed sleep page can be clicked."""
+"""Check the public Streamlit entry point without signing in or interacting with the app."""
 
 import sys
 import time
@@ -16,6 +16,8 @@ from selenium.webdriver.support.ui import WebDriverWait
 APP_URL = "https://jordy-zone.streamlit.app"
 APP_FRAME = f'iframe[title="streamlitApp"], iframe[src^="{APP_URL}/~/"]'
 DASHBOARD_LABELS = ("Check for Updates", "View Trade Signals")
+SIGN_IN_LABEL = "Sign in with Google"
+SIGN_IN_HEADING = "Sign in to your dashboard"
 SLEEP_NOTICE = "this app has gone to sleep due to inactivity"
 WAKE_LABEL = "Yes, get this app back up!"
 MAX_ATTEMPTS = 3
@@ -29,12 +31,12 @@ def new_browser():
 
 
 def visible_button(driver, label):
-    buttons = driver.find_elements(By.XPATH, f"//button[normalize-space(.)='{label}']")
+    buttons = driver.find_elements(By.XPATH, f".//button[normalize-space(.)='{label}']")
     return next((button for button in buttons if button.is_displayed()), None)
 
 
-def wait_for_dashboard(driver, timeout=120):
-    """Read the dashboard, or request a wake-up once on a confirmed Cloud sleep page."""
+def wait_for_app(driver, timeout=120):
+    """Accept a rendered entry page, waking only a confirmed Cloud sleep page once."""
     wake_requested = False
 
     def check(browser):
@@ -50,11 +52,27 @@ def wait_for_dashboard(driver, timeout=120):
             return False
         controls = [visible_button(browser, label) for label in DASHBOARD_LABELS]
         if any(controls):
-            return all(controls)
-        if wake_requested or browser.find_elements(By.CSS_SELECTOR, '[data-testid="stApp"]'):
+            return "dashboard" if all(controls) else False
+
+        login = visible_button(browser, SIGN_IN_LABEL)
+        apps = browser.find_elements(By.CSS_SELECTOR, '[data-testid="stApp"]')
+        if login is not None or apps:
+            # A generic Google sign-in button on a hosting or provider page is insufficient.
+            if login is None or not login.is_enabled():
+                return False
+            for app in apps:
+                if not app.is_displayed() or visible_button(app, SIGN_IN_LABEL) != login:
+                    continue
+                if any(e.is_displayed() for e in app.find_elements(By.CSS_SELECTOR, '[data-testid="stAlert"]')):
+                    return False
+                if any(h.is_displayed() and h.text.strip() == SIGN_IN_HEADING
+                       for h in app.find_elements(By.TAG_NAME, "h3")):
+                    return "sign-in"
+            return False
+        if wake_requested:
             return False
 
-        # Fail closed on sign-in, loading and unknown pages. Only Streamlit's
+        # Ignore loading and unrelated pages. Only Streamlit's
         # exact wake button together with its visible inactivity notice qualifies.
         wake = visible_button(browser, WAKE_LABEL)
         if wake is not None and wake.is_enabled():
@@ -62,10 +80,10 @@ def wait_for_dashboard(driver, timeout=120):
             if SLEEP_NOTICE in " ".join(text.casefold().split()):
                 wake.click()
                 wake_requested = True
-                print("Requested wake-up. Waiting for the dashboard.", flush=True)
+                print("Requested wake-up. Waiting for the app.", flush=True)
         return False
 
-    WebDriverWait(
+    return WebDriverWait(
         driver, timeout, poll_frequency=1,
         ignored_exceptions=(NoSuchFrameException, StaleElementReferenceException),
     ).until(check)
@@ -75,22 +93,22 @@ def visit():
     with new_browser() as driver:
         driver.set_page_load_timeout(35)
         driver.get(APP_URL)
-        wait_for_dashboard(driver)
+        return wait_for_app(driver)
 
 
 def main():
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        print(f"Dashboard check {attempt}/{MAX_ATTEMPTS}", flush=True)
+        print(f"Streamlit check {attempt}/{MAX_ATTEMPTS}", flush=True)
         try:
-            visit()
+            state = visit()
         except WebDriverException as exc:
             # The repository is public. Keep page contents and redirect URLs out of logs.
-            reason = "page or dashboard timed out" if isinstance(exc, TimeoutException) else type(exc).__name__
+            reason = "entry page timed out" if isinstance(exc, TimeoutException) else type(exc).__name__
             print(f"Check failed: {reason}", file=sys.stderr, flush=True)
             if attempt < MAX_ATTEMPTS:
                 time.sleep(5 * attempt)
         else:
-            print("Dashboard verified: Active Opportunities rendered.")
+            print("Streamlit entry page verified (%s)." % state)
             return 0
     return 1
 

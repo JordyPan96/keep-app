@@ -14,6 +14,8 @@ import test_selenium as app
 
 
 DASHBOARD = "<button><p> Check for Updates </p></button><button>View Trade Signals</button>"
+LOGIN = ('<div data-testid="stApp"><h3>Sign in to your dashboard</h3>'
+         '<button><p>Sign in with Google</p></button></div>')
 NOTICE = "<p>This app has gone to sleep due to inactivity.</p>"
 WAKE = "<button>Yes, get this app back up!</button>"
 
@@ -38,7 +40,16 @@ class BrowserTests(unittest.TestCase):
             for page in (DASHBOARD, NOTICE + WAKE + frame(DASHBOARD),
                          frame(DASHBOARD + NOTICE + WAKE)):
                 self.load(page)
-                app.wait_for_dashboard(self.driver, timeout=3)
+                app.wait_for_app(self.driver, timeout=3)
+
+    def test_login_page_is_read_only_even_if_wake_controls_are_present(self):
+        with (patch.object(WebElement, "click", side_effect=AssertionError("Clicked while awake")),
+              patch.object(WebElement, "send_keys", side_effect=AssertionError("Typed while awake")),
+              patch.object(WebElement, "submit", side_effect=AssertionError("Submitted while awake"))):
+            for html in (LOGIN, frame(LOGIN), NOTICE + WAKE + frame(LOGIN),
+                         frame(LOGIN + NOTICE + WAKE)):
+                self.load(html)
+                self.assertEqual(app.wait_for_app(self.driver, timeout=3), "sign-in")
 
     def test_wake_then_wait_for_frame_without_touching_its_controls(self):
         self.load(f"""
@@ -49,9 +60,9 @@ class BrowserTests(unittest.TestCase):
                     .content.cloneNode(true)), 100)">
                 Yes, get this app back up!
             </button>
-            <template>{frame('<body onclick="document.title=1">' + DASHBOARD)}</template>
+            <template>{frame('<body onclick="document.title=1">' + LOGIN)}</template>
         """)
-        app.wait_for_dashboard(self.driver, timeout=5)
+        app.wait_for_app(self.driver, timeout=5)
         self.assertEqual(self.driver.execute_script("return document.title"), "")
         self.driver.switch_to.default_content()
         self.assertTrue(self.driver.execute_script("return window.wakes === 1 && !window.wrongClick"))
@@ -60,6 +71,17 @@ class BrowserTests(unittest.TestCase):
         for name, html in {
             "title only": "<title>J&K Asset Management PTY LTD · Streamlit</title>",
             "sign-in": "<button>Sign in</button>",
+            "Google only": "<button>Sign in with Google</button>" + NOTICE + WAKE,
+            "host sign-in": LOGIN.replace('data-testid="stApp"', ''),
+            "wrong heading": LOGIN.replace("your dashboard", "another app"),
+            "missing button": LOGIN.replace("Sign in with Google", "Other"),
+            "disabled sign-in": LOGIN.replace("<button>", "<button disabled>"),
+            "hidden heading": LOGIN.replace("<h3>", "<h3 hidden>"),
+            "unrelated button": '<button>Sign in with Google</button>' + LOGIN.replace("<button>", "<button hidden>"),
+            "error during login": frame(LOGIN.replace("</div>", '<div data-testid="stAlert">Error</div></div>')),
+            "exception": frame(LOGIN + '<div data-testid="stException"></div>'),
+            "unavailable": '<div data-testid="stApp"><h3>Sign-in unavailable</h3></div>',
+            "access denied": '<div data-testid="stApp"><h3>Access denied</h3><button>Sign out</button></div>',
             "wake button alone": WAKE,
             "hidden sleep notice": f"<div hidden>{NOTICE}</div>" + WAKE,
             "wrong button": NOTICE + "<button>Wake up</button>",
@@ -72,7 +94,7 @@ class BrowserTests(unittest.TestCase):
             with self.subTest(page=name), patch.object(WebElement, "click") as click:
                 self.load(html)
                 with self.assertRaises(TimeoutException):
-                    app.wait_for_dashboard(self.driver, timeout=0)
+                    app.wait_for_app(self.driver, timeout=0)
                 click.assert_not_called()
 
 

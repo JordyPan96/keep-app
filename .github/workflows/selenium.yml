@@ -1,40 +1,36 @@
-name: Run Selenium Script on Safari
+name: Streamlit dashboard check
 
 on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
   schedule:
-    - cron: '0 */4 * * *'
-    - cron: '30 */3 * * *'
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   selenium:
-    runs-on: macos-latest
-    timeout-minutes: 30
-
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SE_AVOID_STATS: 'true'
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
         with:
-          python-version: '3.9'
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Enable SafariDriver
-        run: |
-          sudo safaridriver --enable
-          safaridriver --version  # Print version for debugging
-
-      - name: Run Selenium script
-        run: |
-          python test_selenium.py
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Install Selenium
+        run: python -m pip install -r requirements.txt
+      - name: Test check behavior on local pages
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: python -m unittest discover -s tests -v
+      - name: Verify live dashboard
+        if: github.event_name != 'pull_request'
+        run: python -u test_selenium.py

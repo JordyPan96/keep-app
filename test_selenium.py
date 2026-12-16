@@ -36,7 +36,7 @@ def visible_button(driver, label):
 
 
 def wait_for_app(driver, timeout=120):
-    """Accept a rendered entry page, waking only a confirmed Cloud sleep page once."""
+    """Verify the signed-out page. The dashboard must stay private on a fresh visit."""
     wake_requested = False
 
     def check(browser):
@@ -50,9 +50,10 @@ def wait_for_app(driver, timeout=120):
         # A rendered app, including a partial or broken one, is always read-only.
         if browser.find_elements(By.CSS_SELECTOR, '[data-testid="stException"]'):
             return False
-        controls = [visible_button(browser, label) for label in DASHBOARD_LABELS]
-        if any(controls):
-            return "dashboard" if all(controls) else False
+        # A fresh browser must never see protected controls, even if the login
+        # card is also present. Do not treat an accidentally public app as healthy.
+        if any(visible_button(browser, label) for label in DASHBOARD_LABELS):
+            return False
 
         login = visible_button(browser, SIGN_IN_LABEL)
         apps = browser.find_elements(By.CSS_SELECTOR, '[data-testid="stApp"]')
@@ -67,7 +68,7 @@ def wait_for_app(driver, timeout=120):
                     return False
                 if any(h.is_displayed() and h.text.strip() == SIGN_IN_HEADING
                        for h in app.find_elements(By.TAG_NAME, "h3")):
-                    return "sign-in"
+                    return True
             return False
         if wake_requested:
             return False
@@ -100,7 +101,7 @@ def main():
     for attempt in range(1, MAX_ATTEMPTS + 1):
         print(f"Streamlit check {attempt}/{MAX_ATTEMPTS}", flush=True)
         try:
-            state = visit()
+            visit()
         except WebDriverException as exc:
             # The repository is public. Keep page contents and redirect URLs out of logs.
             reason = "entry page timed out" if isinstance(exc, TimeoutException) else type(exc).__name__
@@ -108,7 +109,7 @@ def main():
             if attempt < MAX_ATTEMPTS:
                 time.sleep(5 * attempt)
         else:
-            print("Streamlit entry page verified (%s)." % state)
+            print("Streamlit sign-in page verified. No login attempted.")
             return 0
     return 1
 

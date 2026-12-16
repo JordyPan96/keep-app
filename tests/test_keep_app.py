@@ -33,14 +33,15 @@ class BrowserTests(unittest.TestCase):
     def load(self, html):
         self.driver.get("data:text/html;charset=utf-8," + quote(html))
 
-    def test_awake_is_read_only_even_with_a_decoy_wake_button(self):
+    def test_exposed_dashboard_is_read_only_and_does_not_pass(self):
         with (patch.object(WebElement, "click", side_effect=AssertionError("Clicked while awake")),
               patch.object(WebElement, "send_keys", side_effect=AssertionError("Typed while awake")),
               patch.object(WebElement, "submit", side_effect=AssertionError("Submitted while awake"))):
             for page in (DASHBOARD, NOTICE + WAKE + frame(DASHBOARD),
-                         frame(DASHBOARD + NOTICE + WAKE)):
+                         frame(DASHBOARD + NOTICE + WAKE), frame(LOGIN + DASHBOARD)):
                 self.load(page)
-                app.wait_for_app(self.driver, timeout=3)
+                with self.assertRaises(TimeoutException):
+                    app.wait_for_app(self.driver, timeout=0)
 
     def test_login_page_is_read_only_even_if_wake_controls_are_present(self):
         with (patch.object(WebElement, "click", side_effect=AssertionError("Clicked while awake")),
@@ -49,7 +50,7 @@ class BrowserTests(unittest.TestCase):
             for html in (LOGIN, frame(LOGIN), NOTICE + WAKE + frame(LOGIN),
                          frame(LOGIN + NOTICE + WAKE)):
                 self.load(html)
-                self.assertEqual(app.wait_for_app(self.driver, timeout=3), "sign-in")
+                self.assertTrue(app.wait_for_app(self.driver, timeout=3))
 
     def test_wake_then_wait_for_frame_without_touching_its_controls(self):
         self.load(f"""

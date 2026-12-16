@@ -7,9 +7,9 @@ Headless Chrome visits the Streamlit dashboard at minute 17 of every even UTC ho
 Pull requests run the local tests only.
 
 The public entry page is read-only. The check looks for the app's sign-in
-heading and an enabled Google sign-in button inside Streamlit. During rollout,
-the existing Active Opportunities controls are also recognised. The browser
-never signs in, types, or clicks an app control. It has no Google credentials.
+heading and an enabled Google sign-in button inside Streamlit. If a new browser
+can see protected dashboard controls, the check fails. The browser never
+signs in, types, or clicks an app control. It has no Google credentials.
 Only the exact Streamlit Cloud wake-up button with a visible inactivity
 notice on a sleeping page can be clicked. Loading, unrelated, broken or
 incomplete pages time out after three attempts.
